@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Failed orders to review</title>
+<style>
+  :root { --ink:#1d2733; --quiet:#5b6875; --line:#d5dbe1; --page:#f3f5f7; --card:#fff; --main:#0b5c7a; --warn:#8a4b00; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.5 system-ui,sans-serif }
+  main { max-width:60rem; margin:0 auto; padding:2rem 1rem 4rem }
+  h1 { font-size:1.6rem; margin:0 } h2 { font-size:1.1rem; margin:0 }
+  #summary { color:var(--quiet); margin:.25rem 0 1.5rem }
+  article { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:1.1rem 1.25rem; margin-bottom:1rem }
+  article header { display:flex; justify-content:space-between; gap:1rem; align-items:baseline }
+  .status { color:var(--quiet); white-space:nowrap }
+  code, pre { font:.875rem/1.5 ui-monospace,Consolas,monospace; overflow-wrap:anywhere }
+  .error { display:block; margin:.6rem 0; color:var(--warn) }
+  .note { color:var(--warn) }
+  .source { color:var(--quiet); font-size:.9rem }
+  details { margin:.5rem 0 } pre { white-space:pre-wrap; margin:.5rem 0; padding:.75rem; background:var(--page); border-radius:4px }
+  form { display:flex; flex-wrap:wrap; gap:.75rem; align-items:end; border-top:1px solid var(--line); margin-top:.9rem; padding-top:.9rem }
+  label { display:grid; gap:.2rem; font-size:.9rem; color:var(--quiet) }
+  select, input, button { font:inherit; padding:.45rem .6rem; border:1px solid #8c99a5; border-radius:4px; background:#fff; color:var(--ink) }
+  .fix { display:contents } .fix[hidden] { display:none }
+  button { background:var(--main); border-color:var(--main); color:#fff; cursor:pointer } button:disabled { opacity:.6 }
+  :focus-visible { outline:3px solid #7fb6cb; outline-offset:1px }
+  .problem { flex-basis:100%; margin:0; color:#a32020 }
+</style>
+</head>
+<body>
+<main>
+  <h1>Failed orders to review</h1>
+  <p id="summary" role="status">Loading</p>
+  <div id="list"></div>
+</main>
+<script>
+const ACTIONS = { replay:"Replay unchanged", patch_and_replay:"Correct and replay", discard:"Discard", escalate:"Hand over to a team" };
+const FIELDS = ["delivery_date", "currency", "country", "quantity"];
+const list = document.getElementById("list"), summary = document.getElementById("summary");
+const el = (tag, text = "", props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
+const shown = new Map();   // incident id -> status on screen, so a refresh never wipes what someone is typing
+
+function form(incident) {
+  const d = incident.diagnosis, box = el("form");
+  const action = el("select", "", { name: "action" });
+  for (const [value, label] of Object.entries(ACTIONS)) action.append(new Option(label, value, false, value === d.action));
+  const actionLabel = el("label", "Decision"); actionLabel.append(action);
+  const fix = el("div", "", { className: "fix" });
+  const field = el("select", "", { name: "field" });
+  FIELDS.forEach(f => field.append(new Option(f, f)));
+  const proposed = Object.entries(d.patch);
+  const rows = (proposed.length ? proposed : [[d.field, ""]]).map(([name, value], i) => {
+    const pick = i ? field.cloneNode(true) : field;
+    if (name) pick.value = name;
+    const input = el("input", "", { name: "value", value: String(value), autocomplete: "off" });
+    const a = el("label", "Field"), b = el("label", "New value"); a.append(pick); b.append(input); fix.append(a, b);
+    return [pick, input];
+  });
+  const button = el("button", "Confirm decision", { type: "submit" });
+  const problem = el("p", "", { className: "problem" }); problem.setAttribute("role", "alert");
+  const toggle = () => { fix.hidden = action.value !== "patch_and_replay"; };
+  action.addEventListener("change", toggle); toggle();
+  box.append(actionLabel, fix, button, problem);
+  box.addEventListener("submit", async event => {
+    event.preventDefault(); button.disabled = true; problem.textContent = "";
+    const patch = {};
+    if (action.value === "patch_and_replay") for (const [pick, input] of rows) {
+      const text = input.value.trim();
+      if (text) patch[pick.value] = pick.value === "quantity" && /^\d+$/.test(text) ? Number(text) : text;
+    }
+    try {
+      const reply = await fetch(`/api/incidents/${incident.id}/decision`, { method: "POST",
+        headers: { "Content-Type": "application/json", "X-Review": "1" }, body: JSON.stringify({ action: action.value, patch }) });
+      if (!reply.ok) throw new Error((await reply.json()).detail);
+      await refresh();
+    } catch (error) { problem.textContent = error.message; button.disabled = false; }
+  });
+  return box;
+}
+
+function card(incident) {
+  const d = incident.diagnosis, box = el("article"), head = el("header");
+  box.dataset.id = incident.id;
+  head.append(el("h2", `${incident.key}: ${d.title}`), el("span", incident.status === "open" ? `Attempt ${incident.attempt}` : incident.status, { className: "status" }));
+  box.append(head, el("code", incident.error, { className: "error" }), el("p", `Cause: ${d.cause}`), el("p", `Next step: ${d.fix}`));
+  if (d.note) box.append(el("p", d.note, { className: "note" }));
+  const from = d.by === "ai" ? "Suggested by the AI model" : "Suggested by search only";
+  const found = d.matches.map(m => `${m.runbook} (${m.score})`).join(", ");
+  box.append(el("p", `${from}. Runbooks found: ${found || "none"}.`, { className: "source" }));
+  const more = el("details"); more.append(el("summary", "Order content"), el("pre", incident.order ? JSON.stringify(incident.order, null, 2) : "Not readable as JSON, so it is not shown."));
+  box.append(more);
+  if (incident.status === "open") box.append(form(incident));
+  else if (Object.keys(incident.decision?.patch ?? {}).length) box.append(el("p", `Corrected: ${JSON.stringify(incident.decision.patch)}`, { className: "source" }));
+  return box;
+}
+
+async function refresh() {
+  try {
+    const state = await (await fetch("/api/state")).json();
+    const open = state.incidents.filter(i => i.status === "open").length;
+    summary.textContent = `${open} waiting for a decision. ${state.booked.length} orders booked: ${state.booked.join(", ") || "none"}.`;
+    for (const incident of state.incidents) {
+      if (shown.get(incident.id) === incident.status) continue;
+      const old = list.querySelector(`[data-id="${incident.id}"]`), fresh = card(incident);
+      old ? old.replaceWith(fresh) : list.append(fresh);
+      shown.set(incident.id, incident.status);
+    }
+  } catch { summary.textContent = "The assistant is not answering. Check that it is still running."; }
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
