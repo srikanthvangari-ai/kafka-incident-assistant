@@ -1,0 +1,43 @@
+name: tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      kafka:
+        image: apache/kafka:3.9.1
+        ports: ["9092:9092"]
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
+          --health-interval 5s --health-timeout 10s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Tests without a Kafka server
+        run: python -m pytest -q
+      - name: Tests against Apache Kafka
+        run: python -m pytest -q
+        env:
+          TEST_KAFKA: localhost:9092
+      - name: Container builds
+        run: docker compose build assistant
+  search-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt fastembed
+      - name: Compare both search methods
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          EMBEDDER=local python -m evals.run | tee -a "$GITHUB_STEP_SUMMARY"
+          EMBEDDER=fastembed python -m evals.run | tee -a "$GITHUB_STEP_SUMMARY"
+          EMBEDDER=fastembed python -m evals.run --tune | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
