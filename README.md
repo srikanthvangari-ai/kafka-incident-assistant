@@ -40,7 +40,11 @@ flowchart LR
 
 ## Try it
 
-**Without Kafka or Docker.** Needs Python 3.11 or newer.
+**In the browser, nothing to install.** [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/srikanthvangari-ai/kafka-incident-assistant)
+
+You need a free GitHub account. Select Create codespace and wait about four minutes. If you are asked, trust the folder. The demo then starts by itself, and the message "Open in Browser" leads to the page. It runs without Kafka. To use a real Kafka there, stop the demo with Ctrl+C and run the two commands under "With Kafka".
+
+**On your own computer, without Kafka or Docker.** Needs Python 3.11 or newer.
 
 ```
 python -m venv .venv
