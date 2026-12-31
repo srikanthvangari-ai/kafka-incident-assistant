@@ -4,6 +4,10 @@ When an order fails in an integration, this assistant finds the likely cause in 
 
 ![Review page with failed orders, their cause and the suggested next step](docs/review-page.png)
 
+**Demo, 74 seconds.** It runs in demo mode, without a Kafka server and without an AI model.
+
+https://github.com/user-attachments/assets/86f8eff5-e332-4228-bc45-3d954d758950
+
 ## The problem
 
 In most Kafka integrations, a message that cannot be processed goes to a dead letter topic. Someone then reads the error, searches old notes for the cause, corrects the message by hand and sends it again. It is slow, and it depends on the few people who have seen the error before.
